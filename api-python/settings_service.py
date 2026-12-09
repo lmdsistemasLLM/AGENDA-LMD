@@ -2,6 +2,7 @@ import secrets
 from typing import Any
 
 from config_store import parse_env_file, preferred_env_path, runtime_config_path, write_env_values
+from documento import documento_valido, normalizar_documento, tipo_documento
 from firebird_configuration import apply_runtime_overrides, save_runtime_selection
 from firebird_support import DEFAULT_CHARSET, DEFAULT_PORT, current_settings, diagnostics_snapshot
 
@@ -51,9 +52,11 @@ def _license_settings_payload(env_values: dict[str, str]) -> dict[str, Any]:
         or env_values.get("PROJECT_SLUG")
         or DEFAULT_PROJECT_SLUG
     )
+    documento = _text(env_values.get("LICENSE_CNPJ") or env_values.get("CNPJ"))
     return {
         "licenseKey": _text(env_values.get("LICENSE_KEY")),
-        "cnpj": _text(env_values.get("LICENSE_CNPJ") or env_values.get("CNPJ")),
+        "cnpj": documento,
+        "tipoDocumento": tipo_documento(documento) if documento else None,
         "projectSlug": project_slug,
         "apiUrl": _text(env_values.get("LICENSE_API_URL") or DEFAULT_LICENSE_API_URL),
         "configured": bool(env_values.get("LICENSE_KEY") and (env_values.get("LICENSE_CNPJ") or env_values.get("CNPJ"))),
@@ -102,7 +105,25 @@ def _build_firebird_env_updates(payload: dict[str, Any]) -> dict[str, str]:
     return updates
 
 
-def _build_license_env_updates(payload: dict[str, Any]) -> dict[str, str]:
+class SettingsValidationError(ValueError):
+    pass
+
+
+def _license_document_update(license_settings: dict[str, Any], env_values: dict[str, str]) -> str:
+    """Valida so o documento digitado ou alterado; o que ja estava gravado nao e recusado."""
+    documento = normalizar_documento(license_settings.get("cnpj"))
+    atual = normalizar_documento(env_values.get("LICENSE_CNPJ") or env_values.get("CNPJ"))
+    if documento and documento != atual and not documento_valido(documento):
+        raise SettingsValidationError(
+            "CPF/CNPJ invalido. Informe um CPF (11 digitos) ou um CNPJ (14 caracteres, "
+            "numerico ou alfanumerico) com os digitos verificadores corretos."
+        )
+    if documento == atual:
+        return _text(env_values.get("LICENSE_CNPJ") or env_values.get("CNPJ"))
+    return documento
+
+
+def _build_license_env_updates(payload: dict[str, Any], env_values: dict[str, str] | None = None) -> dict[str, str]:
     license_settings = payload.get("license") if isinstance(payload.get("license"), dict) else None
     auth_settings = payload.get("auth") if isinstance(payload.get("auth"), dict) else None
 
@@ -111,7 +132,7 @@ def _build_license_env_updates(payload: dict[str, Any]) -> dict[str, str]:
         project_slug = _text(license_settings.get("projectSlug") or DEFAULT_PROJECT_SLUG)
         updates.update({
             "LICENSE_KEY": _text(license_settings.get("licenseKey")),
-            "LICENSE_CNPJ": _text(license_settings.get("cnpj")),
+            "LICENSE_CNPJ": _license_document_update(license_settings, env_values or {}),
             "LICENSE_PROJECT_SLUG": project_slug,
             "PROJECT_SLUG": project_slug,
             "LICENSE_API_URL": _text(license_settings.get("apiUrl") or DEFAULT_LICENSE_API_URL),
@@ -143,7 +164,7 @@ def persist_settings(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     env_values = _env_values()
     env_updates = {
         **_build_firebird_env_updates(body),
-        **_build_license_env_updates(body),
+        **_build_license_env_updates(body, env_values),
     }
 
     env_updates["HOST"] = _text(env_values.get("HOST") or "127.0.0.1")

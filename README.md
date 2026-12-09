@@ -74,6 +74,7 @@ PROJECT_SLUG=agenda-lmd-preview
 LICENSE_PROJECT_SLUG=agenda-lmd-preview
 LICENSE_KEY=
 LICENSE_CNPJ=
+# LICENSE_CNPJ aceita CPF (11 digitos) ou CNPJ numerico/alfanumerico (14), com ou sem pontuacao.
 APP_LOGIN_USER=admin
 APP_LOGIN_PASSWORD=CHANGE_ME
 ```
@@ -154,6 +155,19 @@ npm run build:desktop:dir
 cd installer
 .\Build-Installer.ps1 -AppVersion 1.1.1
 ```
+
+## Testes automatizados
+
+```powershell
+cd api-python
+python -m unittest discover -s tests -t .
+
+cd ..\frontend
+npm test
+```
+
+Cobrem CPF, CNPJ numerico e CNPJ alfanumerico (normalizacao, digitos verificadores, mascara)
+e a ativacao da licenca com cada formato.
 
 ## Instalacao basica
 
