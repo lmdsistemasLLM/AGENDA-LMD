@@ -3,13 +3,14 @@ import datetime as dt
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any
 
 import jwt
 import requests
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from documento import normalizar_documento_licenca
 
 
 JWT_SECRET = os.getenv("JWT_SECRET")
@@ -70,9 +71,11 @@ def _usage_cache_path() -> Path:
 
 
 def normalize_cnpj(value: Any) -> str | None:
-    if not value:
-        return None
-    return re.sub(r"\D+", "", str(value)).zfill(14)
+    """CPF ou CNPJ (numerico/alfanumerico) sem pontuacao e em maiusculas.
+
+    O nome continua ``cnpj`` porque e o campo usado pelo License Control.
+    """
+    return normalizar_documento_licenca(value)
 
 
 def _encryption_key() -> bytes:
@@ -408,7 +411,7 @@ def _env_license_payload() -> dict:
     }
     if not payload["licenseKey"] or not payload["cnpj"] or not payload["projectSlug"]:
         raise LicenseError(
-            "Licenca nao configurada no .env. Defina LICENSE_KEY, LICENSE_CNPJ e LICENSE_PROJECT_SLUG.",
+            "Licenca nao configurada no .env. Defina LICENSE_KEY, LICENSE_CNPJ (CPF ou CNPJ) e LICENSE_PROJECT_SLUG.",
             "LICENSE_ENV_NOT_CONFIGURED",
             500,
         )
@@ -441,7 +444,7 @@ def activate_license(payload: dict) -> dict:
     license_key = payload.get("licenseKey")
     project_slug = payload.get("projectSlug")
     if not cnpj or not license_key or not project_slug:
-        raise LicenseError("cnpj, licenseKey e projectSlug sao obrigatorios.", "INVALID_ACTIVATION_PAYLOAD", 400)
+        raise LicenseError("cnpj (CPF ou CNPJ), licenseKey e projectSlug sao obrigatorios.", "INVALID_ACTIVATION_PAYLOAD", 400)
 
     request_payload = {
         "cnpj": normalize_cnpj(cnpj),
@@ -470,7 +473,7 @@ def activate_license(payload: dict) -> dict:
         raise LicenseError(
             (
                 f"{_remote_error_message(exc)} "
-                "Confirme se CNPJ, chave da licenca e projeto/produto existem na plataforma central."
+                "Confirme se CPF/CNPJ, chave da licenca e projeto/produto existem na plataforma central."
             ),
             "LICENSE_SERVICE_UPSTREAM_ERROR",
             502,

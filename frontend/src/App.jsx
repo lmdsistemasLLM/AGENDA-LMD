@@ -38,6 +38,7 @@ import {
   retryApiStart,
 } from './desktopBridge.js'
 import { BRAND_LOGO_ALT, BRAND_LOGO_PATH } from './branding.generated.js'
+import { documentoValido, mascararDocumento, normalizarDocumento, rotuloDocumento } from './documento.js'
 
 const MOBILE_BREAKPOINT = 768
 const TABLET_BREAKPOINT = 1024
@@ -148,7 +149,7 @@ function normalizeSettingsResponse(payload) {
     },
     license: {
       licenseKey: String(payload?.license?.licenseKey ?? fallback.license.licenseKey),
-      cnpj: String(payload?.license?.cnpj ?? fallback.license.cnpj),
+      cnpj: mascararDocumento(payload?.license?.cnpj ?? fallback.license.cnpj),
       projectSlug: String(payload?.license?.projectSlug ?? fallback.license.projectSlug),
       apiUrl: String(payload?.license?.apiUrl ?? fallback.license.apiUrl),
     },
@@ -208,7 +209,7 @@ function DiagnosticStatusBadge({ status }) {
   )
 }
 
-function TextField({ label, value, onChange, placeholder = '', type = 'text' }) {
+function TextField({ label, value, onChange, placeholder = '', type = 'text', maxLength, hint = '', invalid = false }) {
   return (
     <label className="block">
       <span className="text-sm font-semibold text-slate-700">{label}</span>
@@ -217,10 +218,26 @@ function TextField({ label, value, onChange, placeholder = '', type = 'text' }) 
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="mt-2 block w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
+        maxLength={maxLength}
+        aria-invalid={invalid || undefined}
+        className={`mt-2 block w-full rounded-2xl border bg-white px-4 py-3 text-sm text-slate-900 shadow-sm outline-none transition focus:ring-2 ${
+          invalid
+            ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
+            : 'border-slate-300 focus:border-sky-500 focus:ring-sky-100'
+        }`}
       />
+      {hint ? (
+        <span className={`mt-1 block text-xs font-medium ${invalid ? 'text-red-600' : 'text-slate-500'}`}>{hint}</span>
+      ) : null}
     </label>
   )
+}
+
+// So avisa sobre o documento digitado ou alterado; o que ja estava salvo nao e recusado.
+function documentoAlteradoInvalido(valor, valorSalvo) {
+  const documento = normalizarDocumento(valor)
+  if (!documento || documento === normalizarDocumento(valorSalvo)) return false
+  return !documentoValido(documento)
 }
 
 const CHARSET_OPTIONS = [
@@ -470,6 +487,7 @@ function ConfigurationWorkspace({
   savingSettings,
   restartingBackend,
   onFieldChange,
+  savedLicenseDocument = '',
   onRefreshDiagnostics,
   onTestConnection,
   onSave,
@@ -649,9 +667,15 @@ function ConfigurationWorkspace({
               />
             </div>
             <TextField
-              label="CNPJ"
+              label={rotuloDocumento(settingsForm.license.cnpj)}
               value={settingsForm.license.cnpj}
-              onChange={(value) => onFieldChange('license', 'cnpj', value)}
+              onChange={(value) => onFieldChange('license', 'cnpj', mascararDocumento(value))}
+              placeholder="000.000.000-00 ou XX.XXX.XXX/XXXX-00"
+              maxLength={18}
+              invalid={documentoAlteradoInvalido(settingsForm.license.cnpj, savedLicenseDocument)}
+              hint={documentoAlteradoInvalido(settingsForm.license.cnpj, savedLicenseDocument)
+                ? 'CPF/CNPJ invalido. Confira os digitos.'
+                : 'CPF ou CNPJ (aceita CNPJ com letras).'}
             />
             <TextField
               label="Project slug"
@@ -748,6 +772,7 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(() => window.localStorage.getItem(LOGIN_STORAGE_KEY) === '1')
   const [diagnostics, setDiagnostics] = useState(null)
   const [settingsForm, setSettingsForm] = useState(() => createEmptySettingsForm())
+  const [savedLicenseDocument, setSavedLicenseDocument] = useState('')
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
@@ -830,6 +855,7 @@ function App() {
 
   const syncSettingsFromResponse = useCallback((payload) => {
     setSettingsForm(normalizeSettingsResponse(payload))
+    setSavedLicenseDocument(String(payload?.license?.cnpj ?? ''))
     if (payload?.diagnostics) {
       setDiagnostics(payload.diagnostics)
     }
@@ -935,6 +961,14 @@ function App() {
   const saveSettings = useCallback(async () => {
     if (!apiUrl) return
 
+    if (documentoAlteradoInvalido(settingsForm.license.cnpj, savedLicenseDocument)) {
+      setSettingsNotice({
+        tone: 'danger',
+        message: 'CPF/CNPJ invalido. Informe um CPF (11 digitos) ou um CNPJ (14 caracteres, com ou sem letras) com os digitos verificadores corretos.',
+      })
+      return
+    }
+
     setSavingSettings(true)
     setSettingsNotice(null)
 
@@ -984,7 +1018,7 @@ function App() {
       setSavingSettings(false)
       setRestartingBackend(false)
     }
-  }, [apiUrl, settingsForm, syncSettingsFromResponse, waitForApiAvailability, refreshStartupState, loadSettings, verifySession])
+  }, [apiUrl, settingsForm, savedLicenseDocument, syncSettingsFromResponse, waitForApiAvailability, refreshStartupState, loadSettings, verifySession])
 
   const handleRetryStartup = useCallback(async () => {
     setRetryingStartup(true)
@@ -1207,6 +1241,7 @@ function App() {
             savingSettings={savingSettings}
             restartingBackend={restartingBackend}
             onFieldChange={updateSettingsField}
+            savedLicenseDocument={savedLicenseDocument}
             onRefreshDiagnostics={() => {
               void fetchDiagnostics()
             }}
@@ -1346,6 +1381,7 @@ function App() {
                 savingSettings={savingSettings}
                 restartingBackend={restartingBackend}
                 onFieldChange={updateSettingsField}
+                savedLicenseDocument={savedLicenseDocument}
                 onRefreshDiagnostics={() => {
                   void fetchDiagnostics()
                 }}
@@ -1445,6 +1481,7 @@ function App() {
               savingSettings={savingSettings}
               restartingBackend={restartingBackend}
               onFieldChange={updateSettingsField}
+              savedLicenseDocument={savedLicenseDocument}
               onRefreshDiagnostics={() => {
                 void fetchDiagnostics()
               }}

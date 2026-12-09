@@ -211,7 +211,7 @@ begin
     'Deixe a chave em branco para informar depois no aplicativo.');
   LicensePage.Add('Endereco da API de licenca (URL, ex.: https://.../api):', False);
   LicensePage.Add('Chave da licenca:', False);
-  LicensePage.Add('CNPJ do cliente:', False);
+  LicensePage.Add('CPF ou CNPJ do cliente (aceita CNPJ com letras):', False);
   LicensePage.Add('Token da API de licenca (opcional, ex.: cl_...):', False);
   LicensePage.Values[0] := Prefill('LICENSE_API_URL', '');
   if LicensePage.Values[0] = '' then
